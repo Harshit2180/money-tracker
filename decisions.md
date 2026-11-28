@@ -39,3 +39,17 @@
 - The checkpoint uses Indian calendar months.
 - UTC timestamps near midnight can belong to a different calendar month in IST.
 - Using IST ensures monthly summaries match the expected reporting period.
+
+
+# Domain Decisions
+
+1. **Money representation:** Store and calculate money as integer paise to avoid floating-point rounding errors.
+2. **Month boundaries:** Group transactions by calendar month in the `Asia/Kolkata` time zone.
+3. **Incremental sync:** Merge changes by transaction ID; the latest update wins, and delete events remove the transaction.
+4. **Own-account transfers:** Exclude movements between the user's own accounts from both spending and income.
+5. **Transfer detection limits:** Exclude transactions identified as own-account transfers using explicit account relationship metadata. Matching amounts alone is not sufficient evidence of a transfer.
+6. **Summary inclusion policy:** Include only posted transactions. Count posted credits as income and posted debits as expenses, except own-account transfers. Refunds and reversals follow their normalized direction; they have no separate treatment in the current summary.
+
+## Known issue
+
+Monthly income matches `checkpoint.json`, but spending differs for May–October 2026. The discrepancy is not resolved yet; do not treat the checkpoint comparison as passed.
