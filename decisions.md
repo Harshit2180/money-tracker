@@ -53,3 +53,43 @@
 ## Known issue
 
 Monthly income matches `checkpoint.json`, but spending differs for May–October 2026. The discrepancy is not resolved yet; do not treat the checkpoint comparison as passed.
+
+
+## UI and Architecture Decisions
+
+### 1. List Rendering: FlatList
+- Chose React Native's FlatList over FlashList and SectionList.
+- FlatList provides built-in virtualization and handles the current dataset of 4,686 transactions smoothly.
+- Used a single flattened array containing month headers and transaction rows.
+- Used stable transaction IDs as list keys.
+
+### 2. Navigation: Expo Router
+- Chose Expo Router for file-based navigation.
+- Used `app/transaction/[id].js` for transaction details.
+- Passed only the transaction ID through navigation instead of the entire transaction object.
+
+### 3. Transaction Store: In-memory
+- Created a shared transaction store to retrieve transactions by ID.
+- Avoided passing large transaction objects through navigation parameters.
+- Persistence is intentionally deferred to Day 5.
+
+### 4. Search Optimization
+- Implemented case-insensitive merchant search.
+- Added a 250ms debounce to reduce unnecessary filtering.
+- Used useMemo to avoid recalculating filtered results unnecessarily.
+
+### 5. Rendering Optimization
+- Used React.memo for TransactionRow and MonthHeader.
+- Used useCallback for stable transaction navigation callbacks.
+- Used useMemo for monthly grouping and flattened list data.
+
+### 6. Original API Data
+- Preserved normalized transaction fields alongside original API records.
+- Retained original merchant information and raw metadata for the detail screen.
+- Applied the same preservation logic to incremental updates.
+
+### 7. Performance Verification
+- Tested with 4,686 transactions across 13 months.
+- Verified scrolling on Android.
+- Verified merchant search and navigation.
+- No noticeable scrolling lag observed during manual testing.
