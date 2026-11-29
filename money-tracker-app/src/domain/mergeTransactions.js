@@ -71,7 +71,12 @@ export function mergeTransactions(existingTransactions, changes) {
             continue;
         }
 
-        transactionsById.set(id, result.transaction);
+        transactionsById.set(id, {
+            ...result.transaction,
+            originalMerchant:
+                change.merchant ?? change.merchant_name ?? null,
+            rawData: change,
+        });
         versionById.set(id, incomingVersion);
     }
 

@@ -43,4 +43,51 @@ describe("isOwnTransfer", () => {
             })
         ).toBe(true);
     });
+
+    test("returns true for OWN_ACCOUNT counterparty with a different account ID", () => {
+        expect(
+            isOwnTransfer({
+                accountId: "acc_4821",
+                counterparty: {
+                    type: "OWN_ACCOUNT",
+                    accountId: "acc_9075",
+                },
+            })
+        ).toBe(true);
+    });
+
+    test("returns false for OWN_ACCOUNT counterparty with the same account ID", () => {
+        expect(
+            isOwnTransfer({
+                accountId: "acc_4821",
+                counterparty: {
+                    type: "OWN_ACCOUNT",
+                    accountId: "acc_4821",
+                },
+            })
+        ).toBe(false);
+    });
+
+    test("returns false for a counterparty that is not an own account", () => {
+        expect(
+            isOwnTransfer({
+                accountId: "acc_4821",
+                counterparty: {
+                    type: "EXTERNAL_ACCOUNT",
+                    accountId: "acc_9075",
+                },
+            })
+        ).toBe(false);
+    });
+
+    test("returns false when counterparty account ID is missing", () => {
+        expect(
+            isOwnTransfer({
+                accountId: "acc_4821",
+                counterparty: {
+                    type: "OWN_ACCOUNT",
+                },
+            })
+        ).toBe(false);
+    });
 });
