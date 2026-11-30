@@ -1,12 +1,12 @@
 
-import {
-    fetchAllTransactions,
-    fetchTransactionChanges,
-} from "../api/transactions";
-
+import { fetchAllTransactions, fetchTransactionChanges, fetchTransactionsPage, fetchTransactionChangesPage } from "../api/transactions";
 import { normalise } from "../domain/normalise";
 import { mergeTransactions } from "../domain/mergeTransactions";
+import { saveTransactionPage } from "../db/transactionRepository";
+import { getSyncState } from "../db/database";
 
+
+let syncPromise = null;
 /**
  * Get the version timestamp of a raw transaction.
  */
@@ -19,6 +19,145 @@ function getVersionTime(updatedAt) {
 
     return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
 }
+
+
+/**
+ * Normalize one page of raw API transactions.
+ */
+export function normaliseTransactionPage(rawTransactions) {
+    const validTransactions = [];
+    const rejected = [];
+
+    for (const raw of rawTransactions) {
+        const result = normalise(raw);
+
+        if (result.ok) {
+            validTransactions.push({
+                ...result.transaction,
+                originalMerchant:
+                    raw.merchant ?? raw.merchant_name ?? null,
+                rawData: raw,
+            });
+        } else {
+            rejected.push({
+                raw,
+                reason: result.reason,
+            });
+        }
+    }
+
+    return {
+        transactions: validTransactions,
+        rejected,
+    };
+}
+
+
+/**
+ * Perform a resumable, page-by-page full sync.
+ */
+
+async function performSync() {
+    // STEP 1: Check whether the initial full sync is complete.
+    const isFullSyncComplete =
+        (await getSyncState("full_sync_complete")) === "true";
+
+    // STEP 2: Perform or resume full sync if necessary.
+    if (!isFullSyncComplete) {
+        let cursor = await getSyncState("full_sync_cursor");
+
+        console.log("Starting/resuming full sync");
+
+        while (true) {
+            const page = await fetchTransactionsPage(cursor);
+
+            const normalized = normaliseTransactionPage(
+                page.transactions
+            );
+
+            await saveTransactionPage(
+                normalized.transactions,
+                page.nextCursor,
+                page.syncToken,
+                page.nextCursor === null
+            );
+
+            console.log(
+                `Full sync: saved ${normalized.transactions.length} transactions`
+            );
+
+            if (!page.nextCursor) {
+                console.log("Full sync completed");
+                break;
+            }
+
+            cursor = page.nextCursor;
+        }
+    }
+
+    // STEP 3: Read incremental sync progress.
+    const changesInProgress =
+        (await getSyncState("changes_in_progress")) === "true";
+
+    let changesCursor = changesInProgress
+        ? await getSyncState("changes_cursor")
+        : null;
+
+    const requestSyncToken = changesInProgress
+        ? await getSyncState("changes_since_token")
+        : await getSyncState("full_sync_token");
+
+    if (!requestSyncToken) {
+        throw new Error("Missing sync token for incremental sync");
+    }
+
+    console.log(
+        changesInProgress
+            ? "Resuming incremental sync"
+            : "Starting incremental sync"
+    );
+
+    // STEP 4: Fetch and apply incremental changes page by page.
+    while (true) {
+        const page = await fetchTransactionChangesPage(
+            requestSyncToken,
+            changesCursor
+        );
+
+        await applyTransactionChanges(
+            page.changes,
+            page.nextCursor,
+            requestSyncToken,
+            page.syncToken,
+            page.nextCursor === null
+        );
+
+        console.log(
+            `Incremental sync: processed ${page.changes.length} changes`
+        );
+
+        if (!page.nextCursor) {
+            console.log("Incremental sync completed");
+            break;
+        }
+
+        changesCursor = page.nextCursor;
+    }
+}
+
+export function syncTransactions() {
+    if (syncPromise) {
+        console.log("Sync already running. Reusing existing sync.");
+        return syncPromise;
+    }
+
+    syncPromise = performSync().finally(() => {
+        syncPromise = null;
+    });
+
+    return syncPromise;
+}
+
 
 /**
  * Fetch, normalize, deduplicate and merge all transactions.

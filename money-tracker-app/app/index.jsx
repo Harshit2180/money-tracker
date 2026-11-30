@@ -1,20 +1,14 @@
-
-import React, { useEffect, useState, useCallback, useMemo } from "react";
-import {
-    View,
-    Text,
-    StyleSheet,
-    ActivityIndicator,
-    TouchableOpacity,
-    FlatList,
-    TextInput
-} from "react-native";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
+import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, FlatList, TextInput } from "react-native";
 import { useRouter } from "expo-router";
-import { getTransactions } from "../src/services/transactionService";
+import { syncTransactions } from "../src/services/transactionService";
 import { buildMonths } from "../src/domain/buildMonth";
 import MonthHeader from "../src/components/MonthHeader";
 import TransactionRow from "../src/components/TransactionRow";
 import { setTransactions as saveTransactions } from "../src/services/transactionStore";
+import { initializeDatabase, saveSyncState, getSyncState } from "../src/db/database";
+import { getAllTransactions } from "../src/db/transactionRepository";
+import NetInfo from "@react-native-community/netinfo";
 
 export default function TrackScreen() {
     const [transactions, setTransactions] = useState([]);
@@ -22,7 +16,13 @@ export default function TrackScreen() {
     const [error, setError] = useState(null);
     const [searchQuery, setSearchQuery] = useState("");
     const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
+    const [isOffline, setIsOffline] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const [lastSyncedAt, setLastSyncedAt] = useState(null);
     const router = useRouter();
+    const wasConnectedRef = useRef(null);
+    const [isSyncing, setIsSyncing] = useState(false);
+    const [syncWarning, setSyncWarning] = useState(null);
 
     useEffect(() => {
         const timer = setTimeout(() => {
@@ -31,6 +31,27 @@ export default function TrackScreen() {
 
         return () => clearTimeout(timer);
     }, [searchQuery]);
+
+    useEffect(() => {
+        const unsubscribe = NetInfo.addEventListener((state) => {
+            const isConnected =
+                state.isConnected && state.isInternetReachable !== false;
+
+            setIsOffline(!isConnected);
+
+            // Sync only when the connection changes from offline to online.
+            if (wasConnectedRef.current === false && isConnected) {
+                console.log("Internet connection restored");
+                loadTransactions();
+            }
+
+            wasConnectedRef.current = isConnected;
+        });
+
+        return () => {
+            unsubscribe();
+        };
+    }, [loadTransactions]);
 
     const handleTransactionPress = useCallback(
         (id) => {
@@ -41,21 +62,89 @@ export default function TrackScreen() {
 
     const loadTransactions = useCallback(async () => {
         try {
-            setLoading(true);
             setError(null);
-            
-            const data = await getTransactions();
-            setTransactions(data.transactions);
-            saveTransactions(data.transactions);
+            setSyncWarning(null);
 
-            console.log("Transactions loaded:", data.transactions.length);
+            await initializeDatabase();
+
+            const savedSyncTime = await getSyncState("last_synced_at");
+            setLastSyncedAt(savedSyncTime);
+
+            const cachedTransactions = await getAllTransactions();
+            console.log("Cached transactions:", cachedTransactions.length);
+
+            setTransactions(cachedTransactions);
+            saveTransactions(cachedTransactions);
+
+            if (cachedTransactions.length === 0) {
+                setLoading(true);
+            }
+
+            const networkState = await NetInfo.fetch();
+
+            const isConnected =
+                networkState.isConnected &&
+                networkState.isInternetReachable !== false;
+
+            if (!isConnected) {
+                setIsOffline(true);
+                console.log("Device is offline. Using cached transactions.");
+                return;
+            }
+
+
+            setIsSyncing(true);
+
+            try {
+                await syncTransactions();
+                console.log("Page-by-page sync finished");
+            } finally {
+                setIsSyncing(false);
+            }
+
+            console.log("Page-by-page sync finished");
+
+            const updatedTransactions = await getAllTransactions();
+
+            setTransactions(updatedTransactions);
+            saveTransactions(updatedTransactions);
+
+            setIsOffline(false);
+
+            await saveSyncState("last_synced_at", new Date().toISOString());
+            console.log("Last sync time saved");
+
+            console.log("Transactions loaded:", updatedTransactions.length);
+
         } catch (err) {
             console.error("Transaction loading failed:", err);
-            setError(err.message || "Something went wrong");
+
+            const cachedTransactions = await getAllTransactions();
+
+            if (cachedTransactions.length === 0) {
+                setError(err.message);
+            } else {
+                setTransactions(cachedTransactions);
+                saveTransactions(cachedTransactions);
+                setError(null);
+                setSyncWarning(
+                    "Sync couldn't finish. Showing saved transactions."
+                );
+            }
         } finally {
             setLoading(false);
         }
     }, []);
+
+    const onRefresh = useCallback(async () => {
+        setRefreshing(true);
+
+        try {
+            await loadTransactions();
+        } finally {
+            setRefreshing(false);
+        }
+    }, [loadTransactions]);
 
     useEffect(() => {
         loadTransactions();
@@ -168,6 +257,43 @@ export default function TrackScreen() {
             <Text style={styles.subtitle}>
                 Your transaction history
             </Text>
+            {
+                isOffline && (
+                    <View style={styles.offlineBanner}>
+                        <Text style={styles.offlineText}>
+                            Offline · Showing saved transactions
+                        </Text>
+                    </View>
+                )
+            }
+            {
+                isSyncing && (
+                    <Text style={styles.syncStatus}>
+                        Syncing transactions...
+                    </Text>
+                )
+            }
+            {
+                lastSyncedAt && (
+                    <Text style={styles.lastSyncedText}>
+                        Last updated:{" "}
+                        {
+                            new Date(lastSyncedAt).toLocaleTimeString("en-IN", {
+                                hour: "numeric",
+                                minute: "2-digit",
+                                hour12: true,
+                            })
+                        }
+                    </Text>
+                )
+            }
+            {
+                syncWarning && (
+                    <Text style={styles.syncWarning}>
+                        {syncWarning}
+                    </Text>
+                )
+            }
 
             <TextInput
                 style={styles.searchInput}
@@ -181,6 +307,8 @@ export default function TrackScreen() {
 
             <FlatList
                 data={filteredListData}
+                refreshing={refreshing}
+                onRefresh={onRefresh}
                 keyExtractor={(item) => item.id}
                 renderItem={({ item }) => {
                     if (item.type === "month") {
@@ -289,5 +417,34 @@ const styles = StyleSheet.create({
         color: "#64748B",
         marginTop: 8,
         textAlign: "center",
+    },
+    offlineBanner: {
+        backgroundColor: "#FEF3C7",
+        padding: 10,
+        borderRadius: 8,
+        marginBottom: 12,
+    },
+
+    offlineText: {
+        color: "#92400E",
+        fontSize: 13,
+        fontWeight: "500",
+    },
+    lastSyncedText: {
+        color: "#64748B",
+        fontSize: 12,
+        marginBottom: 10,
+    },
+    syncStatus: {
+        color: "#2563EB",
+        fontSize: 12,
+        marginTop: 6,
+        marginBottom: 8,
+    },
+    syncWarning: {
+        color: "#D97706",
+        fontSize: 12,
+        marginTop: 6,
+        marginBottom: 8,
     },
 });

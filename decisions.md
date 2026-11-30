@@ -93,3 +93,43 @@ Monthly income matches `checkpoint.json`, but spending differs for May–October
 - Verified scrolling on Android.
 - Verified merchant search and navigation.
 - No noticeable scrolling lag observed during manual testing.
+
+
+
+## Offline-first architecture
+
+### Storage
+- Chose Expo SQLite for persistent transaction storage.
+- Transactions use `id` as the primary key.
+- Added indexes for month and transaction date.
+- Cached transactions are loaded before network synchronization.
+
+### Synchronization
+- Full sync downloads transactions page by page.
+- Each page and its next cursor are saved atomically.
+- Incremental changes are applied using upsert and deletion tombstones.
+- Latest `updated_at` wins when versions conflict.
+- A single-flight promise prevents concurrent sync operations.
+- Existing cached data is never cleared just because synchronization fails.
+
+### Network reliability
+- NetInfo monitors connectivity.
+- Sync is triggered when connectivity returns.
+- API requests have a 10-second timeout.
+- Network errors, HTTP 429 and HTTP 5xx errors are retried.
+- HTTP 401 is not retried.
+
+### User experience
+- Cached transactions appear before synchronization.
+- Offline banner indicates lack of connectivity.
+- Last successful sync time is displayed.
+- Syncing status is displayed during synchronization.
+- Failed synchronization displays a warning while preserving cached data.
+
+### Remaining verification
+- [ ] App opens in airplane mode with saved transactions.
+- [ ] Server failure during pagination preserves completed pages.
+- [ ] Restart resumes from the saved cursor.
+- [ ] Reconnection triggers synchronization.
+- [ ] Multiple sync requests do not run simultaneously.
+- [ ] Last-updated timestamp changes after successful sync.
