@@ -414,8 +414,4 @@ The parser was updated to require a leading zero for decimal values below one ru
 **Difference:** The final implementation applies stricter input validation and rejects the ambiguous `.5` representation while accepting the explicit `0.5` representation.
 
 ## Submission Links
-
-Add or update the links below before submitting the assignment:
-
 - **Android APK / installable build:** [Download APK](https://expo.dev/accounts/harshitchopra/projects/money-tracker-app/builds/b41819c0-71d4-4080-a2a1-cad1f7c6244f)
-- 
