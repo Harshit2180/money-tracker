@@ -2,7 +2,7 @@
 import { fetchAllTransactions, fetchTransactionChanges, fetchTransactionsPage, fetchTransactionChangesPage } from "../api/transactions";
 import { normalise } from "../domain/normalise";
 import { mergeTransactions } from "../domain/mergeTransactions";
-import { saveTransactionPage } from "../db/transactionRepository";
+import { saveTransactionPage, applyTransactionChanges } from "../db/transactionRepository";
 import { getSyncState } from "../db/database";
 
 

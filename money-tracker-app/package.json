@@ -29,6 +29,7 @@
   "private": true,
   "devDependencies": {
     "jest": "~30.5.2",
-    "jest-expo": "~58.0.16"
+    "jest-expo": "~58.0.16",
+    "sql.js": "^1.17.0"
   }
 }
